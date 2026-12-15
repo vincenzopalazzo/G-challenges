@@ -4,7 +4,7 @@ class Restaurant {
   Restaurant({required this.clients});
 }
 
-class Client extends Comparable {
+class Client implements Comparable<Client> {
   Client({required this.preference, required this.dislike});
 
   Set<String> preference;
@@ -14,7 +14,7 @@ class Client extends Comparable {
   double rank = -1;
 
   @override
-  int compareTo(other) {
+  int compareTo(Client other) {
     if (rank > other.rank) {
       return -1;
     } else if (rank < other.rank) {

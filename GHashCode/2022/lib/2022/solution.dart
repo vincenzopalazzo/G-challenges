@@ -52,7 +52,9 @@ class SolutionProject extends Solution<ProjectScheduler> {
       var levelSkill = skillSet[skill.name]!;
       if (levelSkill.containsKey(skill.level)) {
         var tmpSkill = levelSkill[skill.level];
-        return (tmpSkill != null && tmpSkill.isNotEmpty) ? tmpSkill.first : null;
+        return (tmpSkill != null && tmpSkill.isNotEmpty)
+            ? tmpSkill.first
+            : null;
       } else {
         // 2. skill - 1 == contributor.level
         if (stop != false) {
@@ -72,7 +74,9 @@ class SolutionProject extends Solution<ProjectScheduler> {
       for (var localLevel in levelSkill.keys) {
         if (localLevel >= skill.level) {
           var tmpSkill = levelSkill[localLevel];
-          return (tmpSkill != null && tmpSkill.isNotEmpty) ? tmpSkill.first : null;
+          return (tmpSkill != null && tmpSkill.isNotEmpty)
+              ? tmpSkill.first
+              : null;
         }
       }
     }

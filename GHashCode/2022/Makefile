@@ -47,12 +47,12 @@ compete_2022: clean build
 zip_problem:
 	zip -r $(PROBLEM).zip bin lib pubspec.yaml
 
-compete: 
+compete:
 	 @if [ $(FAST) = "off" ]; then\
        make clean;\
 	   make build;\
      fi;\
-	./hashd --problem $(PROBLEM) --input_path inputs/cache_server --output_path output/cache_server;
+	./hashd --problem $(PROBLEM) --input_path inputs/$(PROBLEM) --output_path output/$(PROBLEM) -s;
 
 clean:
 	rm -rf *.zip hashd output/**/*.out;

@@ -78,7 +78,7 @@ class Endpoint {
 }
 
 /// Author: https://github.com/vincenzopalazzo
-class CacheServer extends Comparable {
+class CacheServer implements Comparable<CacheServer> {
   final int id;
   final int latency;
   int size;
@@ -91,8 +91,8 @@ class CacheServer extends Comparable {
   }
 
   @override
-  int compareTo(other) {
-    var server = other as CacheServer;
+  int compareTo(CacheServer other) {
+    var server = other;
     if (latency < server.latency) {
       return -1;
     } else if (latency > server.latency) {
@@ -102,7 +102,7 @@ class CacheServer extends Comparable {
   }
 }
 
-class Request extends Comparable {
+class Request implements Comparable<Request> {
   final int nRequests;
   final Video video;
   final int endpoint;
@@ -111,8 +111,8 @@ class Request extends Comparable {
       {required this.nRequests, required this.video, required this.endpoint});
 
   @override
-  int compareTo(other) {
-    var withReq = other as Request;
+  int compareTo(Request other) {
+    var withReq = other;
     if (nRequests < withReq.nRequests) {
       return 1;
     } else if (nRequests > withReq.nRequests) {
