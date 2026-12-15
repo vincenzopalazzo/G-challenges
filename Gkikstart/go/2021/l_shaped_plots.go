@@ -2,7 +2,6 @@ package kik2021
 
 import (
 	"fmt"
-	"math"
 
 	"github.com/vincenzopalazzo/G-challenges/Gkikstart/utils"
 )
@@ -22,143 +21,118 @@ type Grid struct {
 	colSize int64
 }
 
-type Segment struct {
-	vertical   bool
-	fixedIndex int64
-	start      int64
-	end        int64
-}
-
-func (instance *Segment) isValid() bool {
-	if instance.start == -1 || instance.end == -1 {
-		return false
+// prefixSums builds 2D prefix sums: ps[r+1][c+1] = sum of grid[0..r][0..c].
+// A rectangle query is then O(1) (submatrix-sum queries, issue #8).
+func prefixSums(grid *Grid) [][]int64 {
+	rows, cols := int(grid.rowSize), int(grid.colSize)
+	ps := make([][]int64, rows+1)
+	for i := range ps {
+		ps[i] = make([]int64, cols+1)
 	}
-	return math.Abs(float64(instance.end-instance.start)) >= 2
-}
-
-func (instance *Segment) length() int64 {
-	return int64(math.Abs(float64(instance.end - instance.start)))
-}
-
-func (instance *Segment) coordinate(reverse bool, override int64) string {
-	coordinate := instance.start
-	if reverse {
-		coordinate = instance.end
-	}
-	if override >= 0 {
-		coordinate = override
-	}
-	if instance.vertical {
-		return fmt.Sprintf("%d:%d", coordinate, instance.fixedIndex)
-	}
-	return fmt.Sprintf("%d:%d", instance.fixedIndex, coordinate)
-}
-
-func (instance *Segment) advance(pos int64) bool {
-	if instance.start == -1 {
-		instance.start = pos
-		return true
-	} else {
-		if instance.end == -1 || math.Abs(float64(pos-instance.end)) == 1 {
-			instance.end = pos
-			return true
+	for r := 0; r < rows; r++ {
+		rowSum := int64(0)
+		for c := 0; c < cols; c++ {
+			rowSum += grid.grid[r][c]
+			ps[r+1][c+1] = ps[r][c+1] + rowSum
 		}
 	}
-	return false
+	return ps
 }
 
-// LShapedPlots Main function to solve the problem
+// rectSum returns the sum over rows [r1, r2] and cols [c1, c2] inclusive.
+func rectSum(ps [][]int64, r1, c1, r2, c2 int) int64 {
+	return ps[r2+1][c2+1] - ps[r1][c2+1] - ps[r2+1][c1] + ps[r1][c1]
+}
+
+// LShapedPlots counts L-shapes per the Kick Start 2021 Round A statement:
+// two perpendicular all-1 segments sharing an endpoint cell, each of length
+// at least 2 cells, with the longer exactly twice the shorter.
+//
+// For each corner cell we try 4 arm orientations (right/left x down/up).
+// Consecutive-1 arm runs are measured cell by cell; the 2D prefix sums
+// answer "is this full arm all 1s?" in O(1) so we can probe candidate
+// lengths directly instead of walking segments.
 func LShapedPlots(grid *Grid) int {
-	horizontalMap := make(map[string]*Segment)
-	verticalMap := make(map[string]*Segment)
-
-	horizontalSegments := findSegmentFromLeftToRight(grid, horizontalMap)
-	verticalSegments := findSegmentFromTopToBottom(grid, verticalMap)
+	ps := prefixSums(grid)
+	rows, cols := int(grid.rowSize), int(grid.colSize)
 	counter := 0
-	for _, segment := range horizontalSegments {
-		if isGood(verticalMap, segment) {
-			counter++
-		}
-	}
-
-	for _, segment := range verticalSegments {
-		if isGood(horizontalMap, segment) {
-			counter++
+	for r := 0; r < rows; r++ {
+		for c := 0; c < cols; c++ {
+			if grid.grid[r][c] != 1 {
+				continue
+			}
+			// Lengths (in cells, corner included) of the maximal 1-runs
+			// in the four directions from this corner.
+			right := runLength(ps, r, c, 0, 1, rows, cols)
+			left := runLength(ps, r, c, 0, -1, rows, cols)
+			down := runLength(ps, r, c, 1, 0, rows, cols)
+			up := runLength(ps, r, c, -1, 0, rows, cols)
+			horiz := [2]int{left, right}
+			vert := [2]int{up, down}
+			for _, h := range horiz {
+				for _, v := range vert {
+					counter += countArmPairs(h, v)
+				}
+			}
 		}
 	}
 	return counter
 }
 
-func isGood(storage map[string]*Segment, segment *Segment) bool {
-	coordinate := segment.coordinate(false, -1)
-	seg, found := storage[coordinate]
-	if !found {
-		coordinate = segment.coordinate(true, -1)
-		seg, found = storage[coordinate]
-		if !found {
-			return false
-		}
+// countArmPairs counts (segment length pairs) within the available runs
+// h (horizontal) and v (vertical) that form an L: lengths >= 2 and the
+// longer exactly twice the shorter. Any sub-length of a maximal run is a
+// valid segment (sample Case #2 uses non-maximal arms), so pairs are
+// (k, 2k) for k >= 2 with 2k <= h, v and (2k, k) with 2k <= v, k <= h.
+func countArmPairs(h, v int) int {
+	if h < 2 || v < 2 {
+		return 0
 	}
-	// it is valid only if the shorter segment it
-	// al least half of the biggest
-	lengthOne := seg.length()
-	lengthTwo := segment.length()
-	if lengthOne > lengthTwo {
-		return lengthTwo*2 <= lengthOne
+	count := 0
+	for k := 2; 2*k <= h && k <= v; k++ { // horizontal longer
+		count++
 	}
-	return lengthTwo >= lengthOne*2
+	for k := 2; k <= h && 2*k <= v; k++ { // vertical longer
+		count++
+	}
+	return count
 }
 
-// Iterate from left to right and feel the map
-func findSegmentFromLeftToRight(grid *Grid, mapToFill map[string]*Segment) []*Segment {
-	collection := make([]*Segment, 0)
-	for row := int64(0); row < grid.rowSize; row++ {
-		segment := &Segment{
-			vertical:   false,
-			fixedIndex: row,
-			start:      -1,
-			end:        -1,
-		}
-		for col := int64(0); col < grid.colSize; col++ {
-			if grid.grid[row][col] == 1 {
-				if !segment.advance(col) {
-					break
-				}
-				if segment.isValid() {
-					coordinate := segment.coordinate(false, col)
-					mapToFill[coordinate] = segment
-					collection = append(collection, segment)
-				}
-			}
+// runLength returns how many consecutive cells, starting at (r, c) and
+// stepping (dr, dc), are all 1. Binary search over the prefix sums.
+func runLength(ps [][]int64, r, c, dr, dc, rows, cols int) int {
+	maxSteps := 0
+	if dr > 0 {
+		maxSteps = rows - r
+	} else if dr < 0 {
+		maxSteps = r + 1
+	} else if dc > 0 {
+		maxSteps = cols - c
+	} else {
+		maxSteps = c + 1
+	}
+	lo, hi := 1, maxSteps // lo is feasible; grid[r][c] == 1 by caller check
+	for lo < hi {
+		mid := (lo + hi + 1) / 2
+		if allOnes(ps, r, c, dr, dc, mid) {
+			lo = mid
+		} else {
+			hi = mid - 1
 		}
 	}
-	return collection
+	return lo
 }
 
-// Iterate from tom to bottom and feel the map with the segments
-func findSegmentFromTopToBottom(grid *Grid, mapToFill map[string]*Segment) []*Segment {
-	collection := make([]*Segment, 0)
-	for col := int64(0); col < grid.colSize; col++ {
-		segment := &Segment{
-			vertical:   true,
-			fixedIndex: col,
-			start:      -1,
-			end:        -1,
-		}
-		for row := int64(0); row < grid.rowSize; row++ {
-			if grid.grid[row][col] == 1 {
-				if !segment.advance(row) {
-					break
-				}
-			}
-			if segment.isValid() {
-				coordinate := segment.coordinate(false, row)
-				mapToFill[coordinate] = segment
-				collection = append(collection, segment)
-			}
-		}
+func allOnes(ps [][]int64, r, c, dr, dc, length int) bool {
+	r2, c2 := r+dr*(length-1), c+dc*(length-1)
+	r1, c1 := r, c
+	if r2 < r1 {
+		r1, r2 = r2, r1
 	}
-	return collection
+	if c2 < c1 {
+		c1, c2 = c2, c1
+	}
+	return rectSum(ps, r1, c1, r2, c2) == int64(length)
 }
 
 // Print the result of the problem

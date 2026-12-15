@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:hashd/core/solution.dart';
 import 'package:hashd/practice_ex/model.dart';
 
@@ -33,8 +35,6 @@ class OnePizza extends Solution<Restaurant> {
 
   /// First step of the algorithm
   /// fill the map to take into count the number of ingredients
-  /// TODO: we can avoid to feel the map? but we can just count the
-  /// unique ingredient?
   /// Time Complexity O(N)
   void fillCounterMaps(Restaurant restaurant) {
     for (var client in restaurant.clients) {
@@ -47,21 +47,48 @@ class OnePizza extends Solution<Restaurant> {
     }
   }
 
-  /// Second and third step of the solution, we
-  /// calculate the rank of the client from the following formula
-  /// like_rank = client_like / tot_like
-  /// dislike_rank = -(client_dislike / tot_dislike) + 1
-  /// user_rank = like_rank + dislike_rank
+  /// idf of an ingredient: ln(N / df), where df is the number of clients
+  /// mentioning it and N the total number of clients. Rare ingredients
+  /// carry more information, so they weigh more (issue #5).
+  double idf(int df, int totalClients) {
+    if (df <= 0 || totalClients <= 0) {
+      return 0;
+    }
+    return log(totalClients / df);
+  }
+
+  /// Second step: tf-idf ranking of the clients (issue #5).
   ///
-  /// And at the end sort the List of client by rank
-  /// Time complexity O(N log N)
+  /// tf is each client's preference/dislike count normalised by the total
+  /// number of distinct ingredients; idf weights each ingredient by how
+  /// rare it is across all clients. Clients whose likes are rare (and
+  /// dislikes common) rank higher and get priority when building the
+  /// pizza, because satisfying them blocks fewer other clients.
+  ///
+  ///   likeRank    = sum over liked ingredients of idf / totLike
+  ///   dislikeRank = 1 - sum over disliked ingredients of idf / totDislike
+  ///   rank        = likeRank + dislikeRank
+  ///
+  /// Time complexity O(N * avg ingredients + N log N)
   void rankingUserByLike(List<Client> clients) {
+    final totalClients = clients.length;
     for (var client in clients) {
-      client.likeRank = client.preference.length / totLikeIngredient;
-      client.dislikeRank = -(client.dislike.length / totDislikeIngredient) + 1;
+      var likeScore = 0.0;
+      for (var ingredient in client.preference) {
+        likeScore += idf(likeCounter[ingredient] ?? 0, totalClients);
+      }
+      var dislikeScore = 0.0;
+      for (var ingredient in client.dislike) {
+        dislikeScore += idf(dislikeCounter[ingredient] ?? 0, totalClients);
+      }
+      client.likeRank =
+          totLikeIngredient == 0 ? 0 : likeScore / totLikeIngredient;
+      client.dislikeRank = totDislikeIngredient == 0
+          ? 1
+          : 1 - dislikeScore / totDislikeIngredient;
       client.rank = client.likeRank + client.dislikeRank;
     }
-    // Sort by rank
+    // Sort by rank (descending, via Client.compareTo)
     clients.sort();
     rawLog(clients);
   }

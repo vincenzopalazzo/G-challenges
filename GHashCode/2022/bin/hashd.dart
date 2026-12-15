@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:isolate';
 
 import 'package:args/args.dart';
 import 'package:hashd/2022/solution.dart';
@@ -7,10 +6,7 @@ import 'package:hashd/core/io_model.dart';
 import 'package:hashd/core/solution.dart';
 import 'package:hashd/practice_ex/pizzeria_sol.dart';
 import 'package:hashd/practice_mia/solution.dart';
-import 'package:hashd/2022/solution.dart';
 import 'package:logger/logger.dart';
-import 'package:glob/glob.dart';
-import 'package:glob/list_local_fs.dart';
 
 const String problemKey = "problem";
 const String inputKey = "input";
@@ -56,24 +52,84 @@ ArgResults configureCommandLine(List<String> args) {
     });
     print(
         "\n\tCommand Example ./hashd --problem one_pizza --input <path> --output <path>\n\n");
+    print(
+        "\tDirectory mode (issue #1): ./hashd --problem one_pizza --input_path <dir> --output_path <dir>\n");
+    print(
+        "\tEvery *.in / *.in.txt file in the input directory is solved and\n");
+    print(
+        "\twritten to the output directory with the matching *.out name.\n\n");
     exit(0);
   });
   return parser.parse(args);
 }
 
-Map<String, Solution> problems = {
-  "one_pizza": OnePizza(),
-  "practice_mia": PracticeMia(),
-  "2022": SolutionProject(),
-};
-
 Future<void> runWorker(
-    {required Solution solution,
+    {required Solution Function() solutionFactory,
     required String inputFile,
     required String outputFile,
     bool silentMode = false}) async {
+  // Fresh solution instance per file: solutions keep per-input mutable
+  // state (e.g. OnePizza counters), so sharing one instance across files
+  // corrupts every run after the first.
+  var solution = solutionFactory();
   solution.init(Input(inputFile), Output(outputFile), silentMode);
   await solution.run();
+}
+
+/// Directory mode (issue #1): solve every input file in [inputPath] and
+/// write the matching output file into [outputPath]. Files are processed
+/// sequentially so each run's state stays isolated and failures are
+/// reported per file instead of hanging the whole batch.
+Future<int> runDirectoryMode({
+  required Map<String, Solution Function()> problems,
+  required String problem,
+  required String inputPath,
+  required String outputPath,
+  required bool silentMode,
+}) async {
+  var inputDir = Directory(inputPath);
+  if (!inputDir.existsSync()) {
+    stderr.writeln("Input directory does not exist: $inputPath");
+    return 1;
+  }
+  var outputDir = Directory(outputPath)..createSync(recursive: true);
+
+  var inputs = inputDir
+      .listSync(recursive: true)
+      .whereType<File>()
+      .where((f) => f.path.endsWith('.in') || f.path.endsWith('.in.txt'))
+      .toList()
+    ..sort((a, b) => a.path.compareTo(b.path));
+  if (inputs.isEmpty) {
+    stderr.writeln("No input files (*.in / *.in.txt) found in $inputPath");
+    return 1;
+  }
+
+  var failures = 0;
+  for (var fileItem in inputs) {
+    var relative = fileItem.path.substring(inputPath.length);
+    if (relative.startsWith('/')) {
+      relative = relative.substring(1);
+    }
+    var outputName = relative
+        .replaceFirst(RegExp(r'\.in\.txt$'), '.out.txt')
+        .replaceFirst(RegExp(r'\.in$'), '.out');
+    var outputFile = "${outputDir.path}/$outputName";
+    File(outputFile).parent.createSync(recursive: true);
+    print("Input: ${fileItem.path}");
+    print("Store: $outputFile");
+    try {
+      await runWorker(
+          solutionFactory: problems[problem]!,
+          inputFile: fileItem.path,
+          outputFile: outputFile,
+          silentMode: silentMode);
+    } catch (e) {
+      failures++;
+      stderr.writeln("Failed to solve ${fileItem.path}: $e");
+    }
+  }
+  return failures == 0 ? 0 : 1;
 }
 
 Future<void> main(List<String> arguments) async {
@@ -84,6 +140,13 @@ Future<void> main(List<String> arguments) async {
   var input = cmd[inputKey];
   var output = cmd[outputKey];
 
+  // Factories, not shared instances: each run gets fresh mutable state.
+  Map<String, Solution Function()> problems = {
+    "one_pizza": () => OnePizza(),
+    "practice_mia": () => PracticeMia(),
+    "2022": () => SolutionProject(),
+  };
+
   if (!problems.containsKey(problem)) {
     logger.e("Problem with name $problem is not implemented");
     exit(1);
@@ -91,32 +154,27 @@ Future<void> main(List<String> arguments) async {
 
   var inputPath = cmd[inputPathKey];
   var outputPath = cmd[outputPathKey];
-  var parallel = inputPath != null && outputPath != null;
-  var solution = problems[problem]!;
-  if (parallel) {
-    // Dart bug https://github.com/dart-lang/sdk/issues/36983
-    final inputsFile = Glob("$inputPath/**.in");
-    var receivePort = ReceivePort();
-    for (var fileItem in inputsFile.listSync()) {
-      output = "$outputPath/${fileItem.basename.split('.')[0]}.out";
-      print("Input: ${fileItem.uri}");
-      print("Store: $output");
-      Isolate.spawn((SendPort port) async {
-        await runWorker(
-            solution: solution,
-            inputFile: fileItem.uri.toString(),
-            outputFile: output,
-            silentMode: cmd[silentKey]!);
-        port.send(true);
-        Isolate.exit();
-      }, receivePort.sendPort);
+  if (inputPath != null || outputPath != null) {
+    if (inputPath == null || outputPath == null) {
+      logger.e("Directory mode needs both --input_path and --output_path");
+      exit(1);
     }
-    await for (var _ in receivePort) {}
-    exit(0);
+    exit(await runDirectoryMode(
+        problems: problems,
+        problem: problem as String,
+        inputPath: inputPath,
+        outputPath: outputPath,
+        silentMode: cmd[silentKey]!));
+  }
+
+  if (input == null || output == null) {
+    logger.e(
+        "Single-file mode needs --input and --output (or use --input_path/--output_path for directory mode)");
+    exit(1);
   }
 
   await runWorker(
-      solution: solution,
+      solutionFactory: problems[problem]!,
       inputFile: input,
       outputFile: output,
       silentMode: cmd[silentKey]!);

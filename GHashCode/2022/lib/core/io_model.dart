@@ -56,12 +56,14 @@ class Output {
 
   void init() {
     file = File(outPath);
-    file!.exists().then((value) {
-      if (value) {
-        file!.delete();
-        file!.create();
-      }
-    });
+    // Synchronous: the previous fire-and-forget exists().then(...) raced
+    // with writeLine(), which appends via writeAsStringSync — on reruns
+    // the output file could be truncated/deleted after the first write
+    // or never created before it.
+    if (file!.existsSync()) {
+      file!.deleteSync();
+    }
+    file!.createSync(recursive: true);
   }
 
   void writeLine(dynamic value) {
